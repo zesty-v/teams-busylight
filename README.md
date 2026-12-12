@@ -19,9 +19,10 @@ and your LAN.
   Teams. Combines two "do not disturb me" signals, checks the OS
   keyboard/mouse idle timer, and pushes `free | idle | busy` to the
   ESP8266:
-  - **Real calls, any app** — Windows records which apps hold the
-    microphone (`ConsentStore` registry); the bridge polls it for Teams
-    and WhatsApp Desktop. Red within seconds of a call starting, green
+  - **Real calls, any app** — the Windows audio engine knows which apps
+    are capturing from a microphone (Core Audio sessions, see
+    `bridge/mic_sessions.py`); the bridge polls it for Teams and
+    WhatsApp Desktop. Red within seconds of a call starting, green
     within seconds of hanging up — being muted in the call makes no
     difference. Deliberately *not* driven by calendar presence: a
     meeting slot that outlives the actual call keeps presence "Busy",
@@ -208,7 +209,7 @@ available at logon. From WSL:
 
 ```bash
 mkdir -p /mnt/c/Tools/teams-busylight
-bridge/sync-to-windows.sh          # copies the script + restarts the task
+bridge/sync-to-windows.sh          # copies the scripts + restarts the task
 ```
 
 One-time task registration (creates scheduled task *TeamsBusyLight*:
@@ -231,9 +232,13 @@ the bridge in the repo, run `bridge/sync-to-windows.sh` again.
   from a browser on the PC.
 - **Light doesn't go red during a call** — check `bridge.log` for
   `Microphone: in use by ...` lines while calling. If they're missing,
-  the app may not be in `MIC_APPS` (classic non-Store installs live
-  under the registry's `NonPackaged` subkey and need their exe path
-  there instead of a package family name).
+  the app may not be in `MIC_APPS` (only packaged/Store apps can be
+  matched, by package family name). Earlier versions polled the
+  `ConsentStore\microphone` registry key, which Windows stopped updating
+  in Nov 2026; if you run one of those, update.
+- **Bridge no longer starts** — the scheduled task stores the full path
+  to `pythonw.exe`; if Python was moved or upgraded, rerun
+  `register-task.ps1`.
 - **DND doesn't turn the light red (log-tailing source)** — check
   `bridge.log`: if the presence lines stopped matching after a Teams
   update (its web client updates itself silently, independent of the

@@ -4,8 +4,9 @@
 set -euo pipefail
 
 DEST=/mnt/c/Tools/teams-busylight
-cp "$(dirname "$0")/teams_light_bridge.py" "$DEST/"
-echo "Copied teams_light_bridge.py -> $DEST"
+cd "$(dirname "$0")"
+cp teams_light_bridge.py mic_sessions.py "$DEST/"
+echo "Copied teams_light_bridge.py, mic_sessions.py -> $DEST"
 
 powershell.exe -NoProfile -Command \
     "Stop-ScheduledTask -TaskName TeamsBusyLight -ErrorAction SilentlyContinue; \

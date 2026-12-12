@@ -42,6 +42,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import mic_sessions
+
 # ------------------------- configuration -------------------------
 ESP_HOST = "192.168.2.4"        # IP address of the ESP8266 light
 IDLE_AFTER_SECONDS = 300        # no input for this long -> orange
@@ -50,16 +52,12 @@ RECONNECT_MAX_SECONDS = 60      # cap for websocket reconnect backoff
 LOG_POLL_SECONDS = 1.0          # how often the log tailer looks for new lines
 MIC_POLL_SECONDS = 2.0          # how often to check microphone use
 
-# Packaged (MSIX) apps whose microphone use means "on a call". Windows
-# tracks per-app mic use in the ConsentStore registry key; while an app
-# holds the mic its LastUsedTimeStop is 0. Muting inside the app doesn't
-# release the mic, so a muted call still counts as busy.
+# Packaged (MSIX) apps whose microphone use means "on a call", keyed by
+# package family name. Detection lives in mic_sessions.py.
 MIC_APPS = {
     "MSTeams_8wekyb3d8bbwe": "Teams",
     "5319275A.WhatsAppDesktop_cv1g1gvanyjgm": "WhatsApp",
 }
-MIC_CONSENT_KEY = (r"SOFTWARE\Microsoft\Windows\CurrentVersion"
-                   r"\CapabilityAccessManager\ConsentStore\microphone")
 
 APP_IDENTITY = {
     "protocol-version": "2.0.0",
@@ -77,6 +75,7 @@ log = logging.getLogger("bridge")
 teams_busy = False              # presence says DND / in a call
 mic_busy = False                # a monitored app is holding the microphone
 pair_request_sent = False
+mic_query_failed = False        # last microphone query raised an error
 
 
 def load_token() -> str:
@@ -144,20 +143,19 @@ async def set_mic_busy(busy: bool, reason: str) -> None:
         await push_state(current_state())
 
 
-def mic_in_use_apps() -> list[str]:
-    """Names of monitored apps currently holding the microphone."""
-    import winreg  # Windows-only, imported lazily
-
-    active = []
-    for package, name in MIC_APPS.items():
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                                MIC_CONSENT_KEY + "\\" + package) as key:
-                stop, _ = winreg.QueryValueEx(key, "LastUsedTimeStop")
-        except OSError:
-            continue  # app not installed / never used the mic
-        if stop == 0:
-            active.append(name)
+def mic_in_use_apps(query=mic_sessions.apps_using_mic) -> list[str]:
+    """Names of monitored apps currently capturing from a microphone."""
+    global mic_query_failed
+    try:
+        active = query(MIC_APPS)
+    except OSError as exc:
+        # Keep the bridge alive without call detection; log only once per
+        # outage, since this runs every MIC_POLL_SECONDS.
+        if not mic_query_failed:
+            log.warning("Cannot query microphone use: %s", exc)
+        mic_query_failed = True
+        return []
+    mic_query_failed = False
     return active
 
 

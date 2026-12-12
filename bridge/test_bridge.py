@@ -9,6 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
+import mic_sessions
 import teams_light_bridge as bridge
 
 
@@ -144,6 +145,50 @@ class LogFileTest(unittest.TestCase):
 
     def test_initial_clouds_empty(self):
         self.assertEqual(bridge.initial_clouds(self.dir), {})
+
+
+class MicAppsTest(unittest.TestCase):
+    """Mapping processes with an active capture stream to monitored apps."""
+
+    TEAMS = "MSTeams_8wekyb3d8bbwe"
+    WHATSAPP = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm"
+
+    def apps(self, pids, parents, families):
+        return mic_sessions.match_apps(
+            pids, parents, families.get, bridge.MIC_APPS)
+
+    def test_app_process_itself(self):
+        self.assertEqual(self.apps([10], {10: 1}, {10: self.TEAMS}),
+                         ["Teams"])
+
+    def test_child_process_without_package_identity(self):
+        # WebView2 helpers capture audio on behalf of the packaged app.
+        self.assertEqual(
+            self.apps([30], {30: 20, 20: 10, 10: 1}, {10: self.WHATSAPP}),
+            ["WhatsApp"])
+
+    def test_unmonitored_and_system_sessions_ignored(self):
+        self.assertEqual(
+            self.apps([0, 40], {40: 1}, {40: "Other_abc"}), [])
+        self.assertEqual(self.apps([], {}, {}), [])
+
+    def test_several_sessions_reported_once(self):
+        self.assertEqual(
+            self.apps([11, 10, 50], {11: 10, 10: 1, 50: 1},
+                      {10: self.TEAMS, 50: self.WHATSAPP}),
+            ["Teams", "WhatsApp"])
+
+    def test_parent_cycle_terminates(self):
+        # Windows reuses PIDs, so recorded parents can form a loop.
+        self.assertEqual(self.apps([1], {1: 2, 2: 1}, {}), [])
+
+
+class MicWatcherTest(unittest.TestCase):
+    def test_detection_failure_means_not_busy(self):
+        def broken(_apps):
+            raise OSError("audio service down")
+        with self.assertLogs("bridge", "WARNING"):
+            self.assertEqual(bridge.mic_in_use_apps(broken), [])
 
 
 if __name__ == "__main__":

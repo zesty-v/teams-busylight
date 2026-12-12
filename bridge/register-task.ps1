@@ -1,7 +1,12 @@
 $ErrorActionPreference = 'Stop'
 
+# Ask the py launcher where Python lives: the install has moved before.
+$python = & py -3 -c 'import sys; print(sys.executable)'
+$pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
+if (-not (Test-Path $pythonw)) { throw "pythonw.exe not found at $pythonw" }
+
 $action = New-ScheduledTaskAction `
-    -Execute 'C:\Python313\pythonw.exe' `
+    -Execute $pythonw `
     -Argument 'C:\Tools\teams-busylight\teams_light_bridge.py' `
     -WorkingDirectory 'C:\Tools\teams-busylight'
 
@@ -17,6 +22,7 @@ $settings = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
     -MultipleInstances IgnoreNew
 
+Stop-ScheduledTask -TaskName 'TeamsBusyLight' -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'TeamsBusyLight' -Confirm:$false -ErrorAction SilentlyContinue
 
 Register-ScheduledTask -TaskName 'TeamsBusyLight' `
